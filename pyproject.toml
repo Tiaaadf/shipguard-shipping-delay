@@ -1,0 +1,30 @@
+[project]
+name = "shipguard-shipping-delay"
+version = "0.1.0"
+description = "ShipGuard: Web-Based Logistics Shipping Delay Risk Prediction Using Tabular ResNet and CatBoost with Explainable AI (SHAP)"
+authors = [
+    {name = "Tia"},
+]
+dependencies = [
+    "flask>=3.0.0",
+    "gunicorn>=22.0.0",
+    "numpy>=1.26.0,<2.2.0",
+    "pandas>=2.2.0",
+    "scikit-learn>=1.5.0",
+    "joblib>=1.4.0",
+    "catboost>=1.2.7",
+    "shap>=0.46.0",
+    "torch>=2.4.0",
+    "matplotlib>=3.9.0",
+    "seaborn>=0.13.0",
+]
+requires-python = ">=3.11,<3.13"
+readme = "README.md"
+license = {text = "MIT"}
+
+[tool.pdm]
+distribution = false
+
+[tool.pdm.scripts]
+start = "python src/app.py"
+train = "python scripts/train_shipguard.py"

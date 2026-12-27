@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ShipGuard — Shipping Delay Risk Predictor</title>
+  <script>
+    (function () {
+      const savedTheme = localStorage.getItem("shipguard-theme");
+      if (savedTheme === "dark" || savedTheme === "light") {
+        document.documentElement.setAttribute("data-theme", savedTheme);
+      }
+      const savedLang = localStorage.getItem("shipguard-lang");
+      if (savedLang === "id" || savedLang === "en") {
+        document.documentElement.setAttribute("lang", savedLang);
+      }
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <!-- Mobile Backdrop -->
+    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo">S</div>
+        <div class="brand-meta">
+          <div class="brand-title">ShipGuard</div>
+          <div class="brand-sub" data-i18n="brand_sub">Logistics AI</div>
+        </div>
+      </div>
+
+      <div class="sidebar-scroll">
+        <div class="nav-group-label" data-i18n="nav_group_dash">DASHBOARDS</div>
+        <nav class="nav-list">
+          <button type="button" class="nav-link active" data-tab="overview">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+              <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+            </svg>
+            <span data-i18n="nav_overview">Overview</span>
+          </button>
+
+          <button type="button" class="nav-link" data-tab="analytics">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="20" x2="18" y2="10"></line>
+              <line x1="12" y1="20" x2="12" y2="4"></line>
+              <line x1="6" y1="20" x2="6" y2="14"></line>
+            </svg>
+            <span data-i18n="nav_analytics">Model Analytics</span>
+          </button>
+        </nav>
+
+        <div class="nav-group-label" data-i18n="nav_group_pred">PREDICTION TOOLS</div>
+        <nav class="nav-list">
+          <button type="button" class="nav-link" data-tab="predict">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <path d="m9 12 2 2 4-4"></path>
+            </svg>
+            <span data-i18n="nav_predict">Predict &amp; SHAP</span>
+          </button>
+
+          <button type="button" class="nav-link" data-tab="batch">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="8" y1="13" x2="16" y2="13"></line>
+              <line x1="8" y1="17" x2="13" y2="17"></line>
+            </svg>
+            <span data-i18n="nav_batch">Batch CSV Scan</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="model-status-card">
+          <div class="ms-head">
+            <span data-i18n="sb_active_models">Active Models</span>
+            <span class="dot-live"></span>
+          </div>
+          <div class="ms-row">
+            <span>Tabular ResNet</span>
+            <span class="mono" id="sb-acc-resnet">--%</span>
+          </div>
+          <div class="ms-row">
+            <span>CatBoost Tuned</span>
+            <span class="mono" id="sb-acc-cb">--%</span>
+          </div>
+          <div class="ms-row highlight">
+            <span>Ensemble</span>
+            <span class="mono" id="sb-acc-ens">--%</span>
+          </div>
+        </div>
+        <div class="sidebar-note" data-i18n="sb_dataset_note">DataCo Supply Chain • 180,519 rows</div>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="main-wrap">
+      <!-- Top Navbar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn" id="btn-toggle-sidebar" title="Toggle sidebar" aria-label="Toggle sidebar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+            </svg>
+          </button>
+          <span class="topbar-title" id="topbar-title">Overview</span>
+        </div>
+
+        <div class="topbar-right">
+          <span class="topbar-pill" data-i18n="top_badge">Leakage-Free Pipeline</span>
+
+          <button type="button" class="theme-toggle" id="btn-theme-toggle" title="Switch Light / Dark Mode" aria-label="Toggle color mode">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line>
+              <line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+            <span id="theme-toggle-label">Dark</span>
+          </button>
+
+          <button type="button" class="lang-toggle" id="btn-lang-toggle" title="Switch English / Bahasa Indonesia" aria-label="Switch language">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="2" y1="12" x2="22" y2="12"></line>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+            </svg>
+            <span id="lang-toggle-label">EN</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Page Workspace -->
+      <main class="content">
+        <!-- ==================== TAB 1: OVERVIEW ==================== -->
+        <section class="panel active" id="tab-overview">
+          <div class="hero-banner">
+            <svg class="hero-wave" viewBox="0 0 900 180" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0,120 C220,40 460,150 680,75 C780,40 850,60 900,85 L900,180 L0,180 Z" fill="rgba(244, 114, 182, 0.14)"></path>
+              <path d="M0,148 C280,88 520,165 900,98 L900,180 L0,180 Z" fill="rgba(192, 38, 211, 0.12)"></path>
+            </svg>
+            <div class="hero-content">
+              <h1 data-i18n="hero_title">ShipGuard Delay Control</h1>
+              <p data-i18n-html="hero_desc">Pre-shipment delay risk intelligence across <strong>180,519 DataCo orders</strong> using <strong>Tabular ResNet</strong>, <strong>CatBoost</strong>, and real-time <strong>SHAP</strong>.</p>
+            </div>
+            <div class="hero-actions">
+              <button type="button" class="hero-btn primary" data-jump="predict" data-i18n="hero_cta_predict">Predict Order →</button>
+              <button type="button" class="hero-btn ghost" data-jump="analytics" data-i18n="hero_cta_analytics">View Analytics</button>
+            </div>
+          </div>
+
+          <div class="grid-overview-top">
+            <div class="card card-pad">
+              <div class="metric-header">
+                <div>
+                  <div class="eyebrow" data-i18n="ov_auc_label">Ensemble ROC-AUC (Test Set)</div>
+                  <div class="big-stat" id="ov-auc">0.8188</div>
+                  <div class="trend-up">
+                    <span data-i18n="ov_f1_lift">↑ +4.27% F1 lift over standalone models</span>
+                    <span class="sep">•</span>
+                    <span id="ov-prauc">PR-AUC 0.8665</span>
+                  </div>
+                </div>
+                <div class="icon-badge">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline>
+                    <polyline points="16 7 22 7 22 13"></polyline>
+                  </svg>
+                </div>
+              </div>
+              <div class="chart-box h-190">
+                <canvas id="ovAreaChart"></canvas>
+              </div>
+            </div>
+
+            <div class="card card-pad ring-card">
+              <div class="ring-wrap">
+                <svg viewBox="0 0 140 140" class="ring-svg">
+                  <circle class="ring-track" cx="70" cy="70" r="54"></circle>
+                  <circle class="ring-progress" id="ov-ring-arc" cx="70" cy="70" r="54"></circle>
+                </svg>
+                <div class="ring-center">
+                  <strong id="ov-acc">73.15%</strong>
+                  <span data-i18n="ov_ring_acc">Accuracy</span>
+                </div>
+              </div>
+              <div class="ring-title" data-i18n="ov_ring_title">Test Set Accuracy</div>
+              <div class="ring-sub" data-i18n="ov_ring_sub">27,078 unseen orders (15% split)</div>
+              <div class="ring-pills">
+                <span>Same Day: <strong id="ov-sameday">97.77%</strong></span>
+                <span>First Class: <strong id="ov-firstclass">95.65%</strong></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-3">
+            <div class="card card-pad">
+              <div class="card-top-mini">
+                <div>
+                  <div class="eyebrow" data-i18n="ov_mode_eyebrow">Late Rate by Mode</div>
+                  <div class="mid-stat" id="ov-peak-mode">95.32%</div>
+                  <div class="sub-caption" data-i18n="ov_mode_sub">Peak historical risk (First Class)</div>
+                </div>
+                <span class="pill-soft">EDA</span>
+              </div>
+              <div class="chart-box h-175">
+                <canvas id="ovModeBarChart"></canvas>
+              </div>
+            </div>
+
+            <div class="card card-pad">
+              <div class="card-top-mini">
+                <div>
+                  <div class="eyebrow" data-i18n="ov_f1_eyebrow">Ensemble F1-Score</div>
+                  <div class="mid-stat" id="ov-f1">75.51%</div>
+                  <div class="sub-caption" data-i18n="ov_f1_sub">Tabular ResNet 18-epoch convergence</div>
+                </div>
+                <span class="pill-green">+4.27%</span>
+              </div>
+              <div class="chart-box h-175">
+                <canvas id="ovConvChart"></canvas>
+              </div>
+            </div>
+
+            <div class="card card-pad">
+              <div class="card-top-mini">
+                <div>
+                  <div class="eyebrow" data-i18n="ov_shap_eyebrow">Global SHAP Drivers</div>
+                  <div class="mid-stat" data-i18n="ov_shap_stat">25 Features</div>
+                  <div class="sub-caption" data-i18n="ov_shap_sub">Mean |SHAP| on 2,000 test orders</div>
+                </div>
+                <button type="button" class="link-mini" data-jump="analytics" data-i18n="ov_details">Details →</button>
+              </div>
+              <div class="funnel-list" id="ov-shap-funnel"></div>
+              <div class="funnel-foot">
+                <div><span>ResNet</span><strong id="ov-foot-res">72.16%</strong></div>
+                <div><span>CatBoost</span><strong id="ov-foot-cb">73.00%</strong></div>
+                <div><span>Ensemble</span><strong class="txt-plum" id="ov-foot-ens">73.15%</strong></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 2: PREDICT & LIVE SHAP ==================== -->
+        <section class="panel" id="tab-predict">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="pred_title">Single Order Delay Risk Prediction</h2>
+              <p class="lead" data-i18n="pred_lead">Evaluate pre-shipment delay probability before dispatch with side-by-side 3-model scoring and real-time TreeSHAP explanations.</p>
+            </div>
+            <div class="preset-group">
+              <span class="preset-label" data-i18n="pred_presets">Quick scenarios:</span>
+              <button type="button" class="chip" data-preset="high" data-i18n="preset_high">First Class (High Risk)</button>
+              <button type="button" class="chip" data-preset="medium" data-i18n="preset_med">Second Class</button>
+              <button type="button" class="chip" data-preset="low" data-i18n="preset_low">Standard Class (Safe)</button>
+            </div>
+          </div>
+
+          <div class="grid-predict">
+            <div class="card card-pad">
+              <div class="card-head">
+                <h3 data-i18n="form_head">Order Details (Pre-Shipment)</h3>
+                <span class="hint" data-i18n="form_hint">Auto-syncs with SLA schedule</span>
+              </div>
+
+              <form id="single-form" class="form-grid">
+                <label class="span-2">
+                  <span data-i18n="f_model">Prediction Model</span>
+                  <select name="model_choice" id="single-model-choice">
+                    <option value="ensemble" selected>Weighted Ensemble (CatBoost + Tabular ResNet)</option>
+                    <option value="catboost">CatBoost Classifier (Tuned)</option>
+                    <option value="resnet">Tabular ResNet (PyTorch Deep Learning)</option>
+                  </select>
+                </label>
+
+                <label>
+                  <span data-i18n="f_mode">Shipping Mode</span>
+                  <select name="Shipping Mode" id="inp-mode">
+                    {% for opt in schema.cat_options.get('Shipping Mode', []) %}
+                    <option value="{{ opt }}" {% if opt == 'First Class' %}selected{% endif %}>{{ opt }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+
+                <label>
+                  <span data-i18n="f_sched">Scheduled Ship Days</span>
+                  <input type="number" name="Days for shipment (scheduled)" id="inp-sched" min="0" max="6" value="1" required />
+                </label>
+
+                <label>
+                  <span data-i18n="f_market">Target Market</span>
+                  <select name="Market">
+                    {% for opt in schema.cat_options.get('Market', []) %}
+                    <option value="{{ opt }}" {% if opt == 'Europe' %}selected{% endif %}>{{ opt }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+
+                <label>
+                  <span data-i18n="f_region">Order Region</span>
+                  <select name="Order Region">
+                    {% for opt in schema.cat_options.get('Order Region', []) %}
+                    <option value="{{ opt }}" {% if opt == 'Western Europe' %}selected{% endif %}>{{ opt }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+
+                <label>
+                  <span data-i18n="f_country">Order Country</span>
+                  <select name="Order Country">
+                    {% for opt in schema.cat_options.get('Order Country', []) %}
+                    <option value="{{ opt }}" {% if opt == 'Francia' %}selected{% endif %}>{{ opt }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+
+                <label>
+                  <span data-i18n="f_payment">Payment Type</span>
+                  <select name="Type">
+                    {% for opt in schema.cat_options.get('Type', []) %}
+                    <option value="{{ opt }}" {% if opt == 'DEBIT' %}selected{% endif %}>{{ opt }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+
+                <label>
+                  <span data-i18n="f_segment">Customer Segment</span>
+                  <select name="Customer Segment">
+                    {% for opt in schema.cat_options.get('Customer Segment', []) %}
+                    <option value="{{ opt }}" {% if opt == 'Consumer' %}selected{% endif %}>{{ opt }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+
+                <label>
+                  <span data-i18n="f_origin">Origin Country</span>
+                  <select name="Customer Country">
+                    {% for opt in schema.cat_options.get('Customer Country', []) %}
+                    <option value="{{ opt }}" {% if opt == 'EE. UU.' %}selected{% endif %}>{{ opt }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+
+                <label>
+                  <span data-i18n="f_dept">Department</span>
+                  <select name="Department Name">
+                    {% for opt in schema.cat_options.get('Department Name', []) %}
+                    <option value="{{ opt }}" {% if opt == 'Fan Shop' %}selected{% endif %}>{{ opt }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+
+                <label>
+                  <span data-i18n="f_cat">Product Category</span>
+                  <select name="Category Name">
+                    {% for opt in schema.cat_options.get('Category Name', []) %}
+                    <option value="{{ opt }}" {% if opt == 'Cleats' %}selected{% endif %}>{{ opt }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+
+                <label>
+                  <span data-i18n="f_qty">Quantity</span>
+                  <input type="number" name="Order Item Quantity" id="inp-qty" min="1" max="10" value="2" required />
+                </label>
+
+                <label>
+                  <span data-i18n="f_price">Unit Price ($)</span>
+                  <input type="number" step="0.01" name="Order Item Product Price" id="inp-price" min="1" max="2000" value="129.99" required />
+                </label>
+
+                <label>
+                  <span data-i18n="f_disc">Discount Rate (0–0.25)</span>
+                  <input type="number" step="0.01" name="Order Item Discount Rate" id="inp-disc" min="0" max="0.5" value="0.05" required />
+                </label>
+
+                <label>
+                  <span data-i18n="f_profit">Profit Ratio (-1 to 0.5)</span>
+                  <input type="number" step="0.01" name="Order Item Profit Ratio" min="-2" max="1" value="0.22" required />
+                </label>
+
+                <label>
+                  <span data-i18n="f_hour">Order Hour (0–23)</span>
+                  <input type="number" name="order_hour" min="0" max="23" value="18" required />
+                </label>
+
+                <label>
+                  <span data-i18n="f_dow">Order Day (0=Mon .. 6=Sun)</span>
+                  <input type="number" name="order_dayofweek" min="0" max="6" value="4" required />
+                </label>
+
+                <label>
+                  <span data-i18n="f_month">Order Month (1–12)</span>
+                  <input type="number" name="order_month" min="1" max="12" value="11" required />
+                </label>
+
+                <label>
+                  <span data-i18n="f_total">Estimated Total ($)</span>
+                  <input type="number" step="0.01" name="Order Item Total" id="inp-total" value="246.98" readonly />
+                </label>
+
+                <input type="hidden" name="Sales" id="inp-sales" value="259.98" />
+                <input type="hidden" name="Latitude" value="34.0522" />
+                <input type="hidden" name="Longitude" value="-118.2437" />
+
+                <div class="span-2">
+                  <button type="submit" class="btn btn-primary btn-full" id="btn-predict-single" data-i18n="btn_predict">Predict Delay Risk</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="stack">
+              <div class="card card-pad">
+                <div class="card-head">
+                  <h3 data-i18n="res_head">Risk Assessment</h3>
+                  <span class="mono hint" id="single-latency"></span>
+                </div>
+
+                <div class="verdict-box" id="single-verdict">
+                  <span class="hint" data-i18n-html="res_empty">Click <strong>Predict Delay Risk</strong> or pick a quick scenario above to run a prediction.</span>
+                </div>
+
+                <div class="model-strip hidden" id="single-model-strip"></div>
+              </div>
+
+              <div class="card card-pad">
+                <div class="card-head">
+                  <h3 data-i18n="shap_head">Explainable AI — Live SHAP</h3>
+                  <span class="hint" data-i18n="shap_legend">Plum (+): delay risk • Emerald (-): on-time</span>
+                </div>
+                <div id="shap-container" class="shap-list">
+                  <span class="hint" data-i18n="shap_empty">Per-feature SHAP contributions for this order will appear after running a prediction.</span>
+                </div>
+              </div>
+
+              <div class="card card-pad">
+                <div class="card-head">
+                  <h3 data-i18n="rec_head">Operational Recommendations</h3>
+                  <span class="hint" data-i18n="rec_hint">Automated mitigation guidance</span>
+                </div>
+                <ul id="rec-list" class="rec-list">
+                  <li class="hint" data-i18n="rec_empty">No recommendations yet.</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 3: BATCH CSV SCANNER ==================== -->
+        <section class="panel" id="tab-batch">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="batch_title">Batch Order Scanner (CSV)</h2>
+              <p class="lead" data-i18n="batch_lead">Upload a CSV file containing multiple orders (up to 5,000 rows) to score delay risk in bulk and export results.</p>
+            </div>
+            <a href="/api/sample-csv" class="btn btn-outline" data-i18n="batch_dl_sample">Download Sample CSV (25 Orders)</a>
+          </div>
+
+          <div class="card card-pad mb-18">
+            <div class="batch-controls">
+              <label class="file-picker">
+                <input type="file" id="batch-file-input" accept=".csv" />
+                <span id="batch-file-label" data-i18n="batch_choose">Choose an orders CSV file...</span>
+              </label>
+
+              <select id="batch-model-choice" class="select-compact">
+                <option value="ensemble" selected>Ensemble (Recommended)</option>
+                <option value="catboost">CatBoost Tuned</option>
+                <option value="resnet">Tabular ResNet</option>
+              </select>
+
+              <button type="button" id="btn-run-batch" class="btn btn-primary" data-i18n="batch_scan">Scan CSV</button>
+              <button type="button" id="btn-run-sample-batch" class="btn btn-outline" data-i18n="batch_quick">Quick Test with Sample CSV</button>
+            </div>
+            <div id="batch-error" class="error-text hidden"></div>
+          </div>
+
+          <div id="batch-results" class="hidden">
+            <div class="grid-4 mb-18">
+              <div class="card kpi-tile">
+                <span class="eyebrow" data-i18n="bkpi_total">Total Orders</span>
+                <strong class="kpi-num" id="b-total">0</strong>
+              </div>
+              <div class="card kpi-tile">
+                <span class="eyebrow" data-i18n="bkpi_late">Predicted Late</span>
+                <strong class="kpi-num txt-plum" id="b-late">0</strong>
+              </div>
+              <div class="card kpi-tile">
+                <span class="eyebrow" data-i18n="bkpi_high">High Risk (≥70%)</span>
+                <strong class="kpi-num txt-amber" id="b-high">0</strong>
+              </div>
+              <div class="card kpi-tile">
+                <span class="eyebrow" data-i18n="bkpi_avg">Avg Delay Prob</span>
+                <strong class="kpi-num" id="b-avg">0%</strong>
+              </div>
+            </div>
+
+            <div class="grid-2 mb-18">
+              <div class="card card-pad">
+                <div class="card-head">
+                  <h3 data-i18n="bchart_split">Scan Outcome Breakdown</h3>
+                  <span class="hint mono" id="b-latency"></span>
+                </div>
+                <div class="chart-box h-220">
+                  <canvas id="batchSplitChart"></canvas>
+                </div>
+              </div>
+              <div class="card card-pad">
+                <div class="card-head">
+                  <h3 data-i18n="bchart_mode">Predicted Late Rate by Shipping Mode</h3>
+                  <span class="hint" data-i18n="bchart_mode_hint">% Late Risk</span>
+                </div>
+                <div class="chart-box h-220">
+                  <canvas id="batchModeChart"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="card card-pad">
+              <div class="card-head">
+                <h3 data-i18n="btbl_head">Prediction Results Table (Up to 100 preview rows)</h3>
+                <button type="button" id="btn-download-batch" class="btn btn-outline" data-i18n="btbl_export">Export Results CSV</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table" id="batch-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="col_mode">Shipping Mode</th>
+                      <th data-i18n="col_market">Market</th>
+                      <th data-i18n="col_country">Country</th>
+                      <th data-i18n="col_cat">Category</th>
+                      <th data-i18n="col_sched">Sched Days</th>
+                      <th data-i18n="col_sales">Sales ($)</th>
+                      <th data-i18n="col_prob">Delay Prob</th>
+                      <th data-i18n="col_pred">Prediction</th>
+                      <th data-i18n="col_tier">Tier</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 4: MODEL ANALYTICS ==================== -->
+        <section class="panel" id="tab-analytics">
+          <div class="section-head">
+            <div>
+              <h2 data-i18n="an_title">Model Evaluation &amp; Comparison</h2>
+              <p class="lead" data-i18n-html="an_lead">Official test set evaluation across <strong>27,078 unseen orders</strong> (15% stratified split) after strictly removing 4 post-shipment <em>data leakage</em> columns.</p>
+            </div>
+          </div>
+
+          <div class="grid-3 mb-18" id="analytics-kpi-cards"></div>
+
+          <div class="grid-2 mb-18">
+            <div class="card card-pad">
+              <div class="card-head">
+                <h3 data-i18n="an_cmp_head">Test Set Metric Comparison</h3>
+                <span class="hint">Tabular ResNet vs CatBoost vs Ensemble</span>
+              </div>
+              <div class="chart-box h-270">
+                <canvas id="analyticsCompareChart"></canvas>
+              </div>
+            </div>
+
+            <div class="card card-pad">
+              <div class="card-head">
+                <h3 data-i18n="an_shap_head">Global SHAP — Top 10 Feature Impact</h3>
+                <span class="hint" data-i18n="an_shap_hint">Mean |SHAP| across 2,000 test samples</span>
+              </div>
+              <div class="chart-box h-270">
+                <canvas id="analyticsShapChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2 mb-18">
+            <div class="card card-pad">
+              <div class="card-head">
+                <h3 data-i18n="an_mode_head">Ensemble Performance by Shipping Mode</h3>
+                <span class="hint" data-i18n="an_mode_hint">Test Set Error Analysis</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table" id="mode-analysis-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="col_mode">Shipping Mode</th>
+                      <th data-i18n="col_test_orders">Test Orders</th>
+                      <th data-i18n="col_actual_late">Actual Late</th>
+                      <th data-i18n="col_acc">Accuracy</th>
+                      <th>F1-Score</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card card-pad">
+              <div class="card-head">
+                <h3 data-i18n="an_tune_head">Hyperparameter Tuning Log (Validation Set)</h3>
+                <span class="hint" data-i18n="an_tune_hint">Validation trials prior to model selection</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table" id="tuning-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="col_config">Configuration</th>
+                      <th>Val Acc</th>
+                      <th>Val F1</th>
+                      <th>Val AUC</th>
+                      <th data-i18n="col_time">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card card-pad">
+            <div class="card-head">
+              <h3 data-i18n="an_plots_head">Evaluation Visualizations</h3>
+              <span class="hint" data-i18n="an_plots_hint">High-resolution plots saved in assets/</span>
+            </div>
+            <div class="plot-gallery">
+              <figure class="plot-item">
+                <div class="plot-frame"><img src="/assets/roc_pr_curves.png" alt="ROC & PR Curves" /></div>
+                <figcaption data-i18n="cap_roc">ROC &amp; Precision-Recall Curves (Tabular ResNet vs CatBoost vs Ensemble)</figcaption>
+              </figure>
+              <figure class="plot-item">
+                <div class="plot-frame"><img src="/assets/confusion_matrices.png" alt="Confusion Matrices" /></div>
+                <figcaption data-i18n="cap_cm">Confusion Matrices across 27,078 Test Orders</figcaption>
+              </figure>
+              <figure class="plot-item">
+                <div class="plot-frame"><img src="/assets/resnet_learning_curve.png" alt="Tabular ResNet Learning Curve" /></div>
+                <figcaption data-i18n="cap_lc">Tabular ResNet — Training vs Validation Loss, Accuracy &amp; AUC</figcaption>
+              </figure>
+              <figure class="plot-item">
+                <div class="plot-frame"><img src="/assets/eda_shipping_mode.png" alt="EDA Shipping Mode" /></div>
+                <figcaption data-i18n="cap_eda">EDA: Historical Late Delivery Rate by Shipping Mode &amp; Market</figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script id="initial-metrics" type="application/json">{{ metrics | tojson }}</script>
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>
