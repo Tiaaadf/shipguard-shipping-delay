@@ -4,13 +4,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-import joblib
 import numpy as np
 import pandas as pd
-import torch
 from catboost import CatBoostClassifier, Pool
 
-from tabular_resnet import TabularResNet
+from resnet_numpy import NumpyTabularResNet
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MODELS_DIR = PROJECT_ROOT / "models"
@@ -136,28 +134,24 @@ class ShipGuardService:
     def __init__(self) -> None:
         self._prep: dict[str, Any] | None = None
         self._cb: CatBoostClassifier | None = None
-        self._resnet: TabularResNet | None = None
+        self._resnet: NumpyTabularResNet | None = None
         self._metrics: dict[str, Any] | None = None
+        self._scaler_mean: np.ndarray | None = None
+        self._scaler_scale: np.ndarray | None = None
 
     def _ensure_loaded(self) -> None:
         if self._prep is None:
-            self._prep = joblib.load(MODELS_DIR / "preprocessor.joblib")
+            meta_path = MODELS_DIR / "preprocessor_meta.json"
+            with open(meta_path, "r", encoding="utf-8") as f:
+                self._prep = json.load(f)
+            self._scaler_mean = np.asarray(self._prep["scaler_mean"], dtype=np.float32)
+            self._scaler_scale = np.asarray(self._prep["scaler_scale"], dtype=np.float32)
         if self._cb is None:
             cb = CatBoostClassifier()
             cb.load_model(str(MODELS_DIR / "catboost_shipguard.cbm"))
             self._cb = cb
         if self._resnet is None:
-            ckpt = torch.load(MODELS_DIR / "tabular_resnet.pt", map_location="cpu", weights_only=True)
-            model = TabularResNet(
-                num_features=ckpt["num_features"],
-                cat_cardinalities=ckpt["cat_cardinalities"],
-                hidden_dim=ckpt["hidden_dim"],
-                num_blocks=ckpt["num_blocks"],
-                dropout=ckpt["dropout"],
-            )
-            model.load_state_dict(ckpt["state_dict"])
-            model.eval()
-            self._resnet = model
+            self._resnet = NumpyTabularResNet(str(MODELS_DIR / "tabular_resnet_weights.npz"))
 
     def get_metrics(self) -> dict[str, Any]:
         if self._metrics is None:
@@ -256,7 +250,8 @@ class ShipGuardService:
             df[col] = df[col].fillna("Unknown").astype(str)
 
         df_cb = df[p["all_features"]].copy()
-        X_num = p["scaler"].transform(df[p["num_cols"]].values.astype(np.float32))
+        raw_num = df[p["num_cols"]].values.astype(np.float32)
+        X_num = (raw_num - self._scaler_mean) / self._scaler_scale
         X_cat = np.zeros((len(df), len(p["cat_cols"])), dtype=np.int64)
         for j, col in enumerate(p["cat_cols"]):
             vocab = p["cat_vocabs"][col]
@@ -276,13 +271,7 @@ class ShipGuardService:
 
         pool = Pool(df_cb, cat_features=p["cat_cols"])
         prob_cb = float(self._cb.predict_proba(pool)[0, 1])
-
-        with torch.no_grad():
-            logits = self._resnet(
-                torch.tensor(X_num, dtype=torch.float32),
-                torch.tensor(X_cat, dtype=torch.long),
-            )
-            prob_resnet = float(torch.sigmoid(logits)[0].item())
+        prob_resnet = float(self._resnet.predict_proba(X_num, X_cat)[0])
 
         w_cb = float(p["ensemble_weight_catboost"])
         prob_ens = w_cb * prob_cb + (1.0 - w_cb) * prob_resnet
@@ -380,13 +369,7 @@ class ShipGuardService:
         df_cb, X_num, X_cat = self._prepare_dataframe(df_raw)
         pool = Pool(df_cb, cat_features=p["cat_cols"])
         prob_cb = self._cb.predict_proba(pool)[:, 1]
-
-        with torch.no_grad():
-            logits = self._resnet(
-                torch.tensor(X_num, dtype=torch.float32),
-                torch.tensor(X_cat, dtype=torch.long),
-            )
-            prob_resnet = torch.sigmoid(logits).numpy()
+        prob_resnet = self._resnet.predict_proba(X_num, X_cat)
 
         w_cb = float(p["ensemble_weight_catboost"])
         prob_ens = w_cb * prob_cb + (1.0 - w_cb) * prob_resnet

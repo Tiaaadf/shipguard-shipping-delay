@@ -23,6 +23,11 @@ def serve_assets(filename: str):
     return send_from_directory(str(ASSETS_DIR), filename)
 
 
+@app.route("/health", methods=["GET"])
+def health():
+    return jsonify({"ok": True, "service": "shipguard"})
+
+
 @app.route("/api/metrics", methods=["GET"])
 def api_metrics():
     return jsonify({"ok": True, "metrics": service.get_metrics()})

@@ -2,7 +2,7 @@
 
 ### Web-Based Pre-Shipment Delay Risk Prediction Using Tabular ResNet and CatBoost with Explainable AI (SHAP)
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Hugging%20Face%20Spaces-ff4b8b)](https://huggingface.co/spaces/Tiaaadf/shipguard-shipping-delay)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-PythonAnywhere-b8256a)](https://tiaaadf.pythonanywhere.com)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-blue.svg)](https://www.python.org/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-Tabular%20ResNet-ee4c2c.svg)](https://pytorch.org/)
 [![CatBoost](https://img.shields.io/badge/CatBoost-Tuned%20GBDT-ffcc00.svg)](https://catboost.ai/)
@@ -109,12 +109,6 @@ pdm run train
 # or: python scripts/train_shipguard.py
 ```
 
-### Option D — Run with Docker (Same Image as Hugging Face Spaces)
-```bash
-docker build -t shipguard .
-docker run -p 7860:7860 shipguard
-```
-
 ---
 
 ## 4. Model Description
@@ -205,7 +199,7 @@ BatchNorm1d → SiLU → Linear(256 → 1) → Sigmoid Probability
 
 ## 6. Live Demo Link & Web Features
 
-- **Live Demo (Hugging Face Spaces):** [https://huggingface.co/spaces/Tiaaadf/shipguard-shipping-delay](https://huggingface.co/spaces/Tiaaadf/shipguard-shipping-delay) *(update link once Space is live)*
+- **Live Demo (PythonAnywhere WSGI):** [https://tiaaadf.pythonanywhere.com](https://tiaaadf.pythonanywhere.com)
 - **GitHub Repository:** [https://github.com/Tiaaadf/shipguard-shipping-delay](https://github.com/Tiaaadf/shipguard-shipping-delay)
 
 ### Web Application Features
@@ -232,21 +226,24 @@ shipguard-shipping-delay/
 ├── models/
 │   ├── catboost_shipguard.cbm       # Tuned CatBoost model
 │   ├── tabular_resnet.pt            # Tuned PyTorch Tabular ResNet checkpoint
+│   ├── tabular_resnet_weights.npz   # Exported lightweight NumPy inference weights (parity < 1e-6)
 │   ├── preprocessor.joblib          # Scaler, categorical vocabularies, optimal ensemble weights
+│   ├── preprocessor_meta.json       # Portable JSON scaler & vocabulary metadata for serving
 │   └── metrics.json                 # Complete verified evaluation & SHAP metrics
 ├── notebooks/
 │   └── shipguard_experiments.ipynb  # Reproducible EDA, training & evaluation notebook
 ├── scripts/
-│   └── train_shipguard.py           # End-to-end local training, tuning, ensemble & SHAP script
+│   ├── train_shipguard.py           # End-to-end local training, tuning, ensemble & SHAP script
+│   └── export_lightweight_artifacts.py # Exports PyTorch/scaler artifacts for low-RAM cloud serving
 ├── src/
 │   ├── app.py                       # Flask web server & REST API endpoints
 │   ├── shipguard_service.py         # Model loading, leakage-free feature engineering & live SHAP
 │   ├── tabular_resnet.py            # PyTorch ResidualBlock & TabularResNet architecture
-│   ├── templates/index.html         # Responsive custom web UI
+│   ├── resnet_numpy.py              # Zero-PyTorch NumPy forward pass for cloud serving (~104 MB RAM)
+│   ├── templates/index.html         # Responsive custom web UI (Light/Dark + EN/ID)
 │   └── static/
-│       ├── css/style.css            # Plum-magenta humanized dashboard theme
-│       └── js/main.js               # Interactive Chart.js charts & async API calls
-├── Dockerfile                       # Production container for Hugging Face Spaces (port 7860)
+│       ├── css/style.css            # Haze-inspired Plum Light & Dark dashboard theme
+│       └── js/main.js               # jQuery, Chart.js, live i18n & async API calls
 ├── pyproject.toml                   # PDM configuration & scripts
 ├── pdm.lock                         # Locked dependencies
 ├── requirements.txt                 # Pip dependencies
